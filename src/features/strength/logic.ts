@@ -24,6 +24,11 @@ export function validateWorkout(draft:WorkoutDraft){
    const label=`${block.exercise?.name??`Exercise ${i+1}`} set ${j+1}`;
    const check=(row:StrengthSet,prefix:string)=>validateSet({...row,trackingType:block.exercise?.trackingType??row.trackingType,loadMode:block.exercise?.loadMode??row.loadMode}).forEach(error=>errors.push(`${prefix}: ${error}`));
    check(set,label);
+   const hasBodyweight = set.bodyweight !== undefined;
+   if (hasBodyweight !== (set.bodyweightUnit !== undefined) ||
+       (hasBodyweight && (!Number.isFinite(set.bodyweight) || set.bodyweight! <= 0 || set.trackingType !== 'repetitions'))) {
+     errors.push(label + ': Bodyweight must be a positive finite number with a unit on a repetition set.');
+   }
    set.dropSets?.forEach((drop,index)=>check(drop,`${label} Drop Set ${index+1}`));
   });
  });

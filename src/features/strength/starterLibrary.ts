@@ -1,6 +1,6 @@
 import type { LoadMode, MuscleGroup, TrackingType } from './types'
 import { normalizeExerciseName } from './logic'
-export type StarterExercise={name:string;groups:MuscleGroup[];tags:string[];compound:boolean;tracking:TrackingType;loadMode?:LoadMode;progressionDirection?:'higher_is_better'|'lower_is_better'}
+export type StarterExercise={name:string;groups:MuscleGroup[];tags:string[];compound:boolean;usesBodyweight?:boolean;tracking:TrackingType;loadMode?:LoadMode;progressionDirection?:'higher_is_better'|'lower_is_better'}
 const rep=(names:string[],groups:MuscleGroup[],tags:string[]=[],compound=false):StarterExercise[]=>names.map(name=>({name,groups,tags,compound,tracking:'repetitions'}))
 export const starterExercises:StarterExercise[]=[
   ...rep(['Dip','Weighted Dip'],['Arms'],['Triceps'],true),
@@ -26,6 +26,7 @@ export const starterExercises:StarterExercise[]=[
   ...rep(['Back Extension','Machine Back Extension','Seated Back Extension'],['Back'],['Erectors','Lower Back']),
   ...rep(['Forearm Pull','Seated Forearm Pull','Wrist Curl','Seated Wrist Curl','Dumbbell Wrist Curl','Dumbbell Forearm Curl'],['Arms'],['Forearms']),
   ...rep(['Overhead Extension','Tricep Extension','Tricep Pushdown','Tricep Press','Machine Tricep Press','Skullcrusher','Dumbbell Extension','Dumbbell Skullcrusher'],['Arms'],['Triceps']),
+  {name:'Dumbbell Overhead Extension',groups:['Arms'],tags:['Triceps'],compound:false,tracking:'repetitions',loadMode:'weight_reps'},
   ...rep(['Cable Curl','Preacher Curl','Machine Preacher Curl','Bar Curl','Banded Bar Curl','Dumbbell Bicep Curl'],['Arms'],['Biceps']),
   ...rep(['Reverse Curl'],['Arms'],['Biceps','Forearms']),
   ...rep(['Torso Rotation','Russian Twist'],['Core'],['Obliques']),
@@ -34,7 +35,12 @@ export const starterExercises:StarterExercise[]=[
   ...rep(['Clean and Jerk','Snatch'],['Olympic Lifts'],['Erectors','Traps','Glutes'],true),
 ]
 
-for (const exercise of starterExercises) if (['Pull Up','Chin Up','Dip','Push Up','Leg Lift'].includes(exercise.name)) exercise.loadMode='reps_only'
+const repsOnly = ['Pull Up','Chin Up','Dip','Push Up','Leg Lift']
+const bodyweight = new Set([...repsOnly, 'Weighted Pull Up', 'Assisted Pull Up', 'Weighted Chin Up', 'Assisted Chin Up', 'Weighted Dip', 'Assisted Dip'])
+for (const exercise of starterExercises) {
+  if (repsOnly.includes(exercise.name)) exercise.loadMode = 'reps_only'
+  exercise.usesBodyweight = bodyweight.has(exercise.name)
+}
 
 export function planStarterSeed(existingNames:string[],installationComplete:boolean){
   if(installationComplete)return []

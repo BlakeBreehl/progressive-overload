@@ -2,32 +2,42 @@ import {useEffect,useRef,useState} from 'react';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {ConfirmDialog} from './ConfirmDialog';
 import {watchConnectionRecovery} from '../lib/connectionRecovery';
+import {bodyweightRelease} from '../lib/bodyweightRelease';
 import {dropSetsRelease} from '../lib/dropSetsRelease';
 
 export function DropSetsAnnouncement({client,userId,ready}:{client:SupabaseClient;userId:string;ready:boolean}){
-  return dropSetsRelease.eligible(ready,userId,location.pathname)
-    ?<AccountDropSetsAnnouncement key={userId} client={client} userId={userId}/>:null;
+  return <AccountReleaseAnnouncement client={client} userId={userId} ready={ready} release={dropSetsRelease} />;
 }
 
-function AccountDropSetsAnnouncement({client,userId}:{client:SupabaseClient;userId:string}){
+export function BodyweightAnnouncement({client,userId,ready}:{client:SupabaseClient;userId:string;ready:boolean}){
+  return <AccountReleaseAnnouncement client={client} userId={userId} ready={ready} release={bodyweightRelease} />;
+}
+
+function AccountReleaseAnnouncement({client,userId,ready,release}:{client:SupabaseClient;userId:string;ready:boolean;release:typeof dropSetsRelease}){
+  return release.eligible(ready,userId,location.pathname)
+    ?<ReadyReleaseAnnouncement key={userId} client={client} userId={userId} release={release}/>:null;
+}
+
+function ReadyReleaseAnnouncement({client,userId,release}:{client:SupabaseClient;userId:string;release:typeof dropSetsRelease}){
+  const isBodyweightRelease = release === bodyweightRelease;
   const [requested,setRequested]=useState(false),[open,setOpen]=useState(false),[attempt,setAttempt]=useState(0);
   const dismissed=useRef(false);
   useEffect(()=>{
     let active=true;
-    const off=dropSetsRelease.subscribeDismissal(userId,()=>{
+    const off=release.subscribeDismissal(userId,()=>{
       dismissed.current=true;
       if(active){setOpen(false);setRequested(false);}
     });
-    void dropSetsRelease.shouldShow(client,userId,true,location.pathname)
+    void release.shouldShow(client,userId,true,location.pathname)
       .then(show=>{if(active&&show&&!dismissed.current)setRequested(true);}).catch(()=>{});
     const retry=watchConnectionRecovery(()=>setAttempt(value=>value+1));
     // A pending local dismissal never reopens; retry synchronization while this account is ready.
     const timer=setInterval(()=>{
-      if(document.visibilityState==='visible'&&navigator.onLine&&dropSetsRelease.localAcknowledgement(userId)==='pending')
-        void dropSetsRelease.reconcile(client,userId).catch(()=>{});
+      if(document.visibilityState==='visible'&&navigator.onLine&&release.localAcknowledgement(userId)==='pending')
+        void release.reconcile(client,userId).catch(()=>{});
     },30_000);
     return()=>{active=false;off();retry();clearInterval(timer);};
-  },[client,userId,attempt]);
+  },[client,userId,attempt,release]);
   useEffect(()=>{
     if(!requested)return;
     let active=true,presented=false;
@@ -48,15 +58,22 @@ function AccountDropSetsAnnouncement({client,userId}:{client:SupabaseClient;user
   },[]);
   const dismiss=()=>{
     dismissed.current=true;
-    dropSetsRelease.dismissLocally(userId);
+    release.dismissLocally(userId);
     setOpen(false);setRequested(false);
-    if(dropSetsRelease.localAcknowledgement(userId)==='pending')void dropSetsRelease.reconcile(client,userId).catch(()=>{});
+    if(release.localAcknowledgement(userId)==='pending')void release.reconcile(client,userId).catch(()=>{});
   };
-  return <div className="drop-release"><ConfirmDialog open={open} title="Progressive Overload 2.4"
-    description="Track a complete drop-set sequence without inflating your workout totals."
-    confirmLabel="Got It — Let’s Lift" singleAction destructive={false} onCancel={dismiss} onConfirm={dismiss}
+  return <div className="drop-release"><ConfirmDialog open={open} title={isBodyweightRelease ? "Progressive Overload 2.5" : "Progressive Overload 2.4"}
+    description={isBodyweightRelease ? "Smarter Bodyweight Tracking" : "Track a complete drop-set sequence without inflating your workout totals."}
+    confirmLabel={isBodyweightRelease ? "Got It — Start Training" : "Got It — Let’s Lift"} singleAction destructive={false} onCancel={dismiss} onConfirm={dismiss}
     icon={<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 5h18M6 12h15M9 19h12"/><path d="m3 10 2 2-2 2m3 3 2 2-2 2"/></svg>}>
-    <DropSetsReleaseContent/>
+    {isBodyweightRelease ? <>
+      <ul className="drop-release-highlights">
+        <li>Bodyweight entries default to Morning or Evening based on your local time.</li>
+        <li>Save bodyweight alongside sets for bodyweight-based lifts.</li>
+        <li>A same-day weigh-in fills the value, and you can edit it.</li>
+        <li>Dumbbell Overhead Extension joins your private starter library.</li>
+      </ul>
+    </> : <DropSetsReleaseContent/>}
   </ConfirmDialog></div>;
 }
 

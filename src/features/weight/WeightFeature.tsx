@@ -1,3 +1,4 @@
+import { defaultReadingPeriod } from './defaultReadingPeriod';
 import { useUnsavedForm } from '../../lib/unsavedNavigation';
 import {safeSupabaseDiagnostic} from "../../lib/supabaseError";
 import { displayWeight, normalizeReadings } from "../../lib/weightUnits";
@@ -50,10 +51,10 @@ type Form = {
   weight: string;
   notes: string;
 };
-const blank = (): Form => ({
-  date: localDateKey(new Date().toISOString()),
-  time: new Date().toTimeString().slice(0, 5),
-  period: "morning",
+const blank = (now = new Date()): Form => ({
+  date: localDateKey(now.toISOString()),
+  time: now.toTimeString().slice(0, 5),
+  period: defaultReadingPeriod(now),
   weight: "",
   notes: "",
 });
@@ -106,7 +107,7 @@ export function WeightFeature({
   const [items, setItems] = useState<WeighIn[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
-    [form, setForm] = useState<Form | null>(null),
+    [form, setForm] = useState<Form | null>(() => create ? blank() : null),
     [saving,setSaving]=useState(false),[success,setSuccess]=useState<{id:string;form:Form}|null>(null),
     [range, setRange] = useState<"3m" | "6m" | "all" | "custom">("3m"),
     [start, setStart] = useState(""),

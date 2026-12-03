@@ -42,7 +42,20 @@ try{
   for(let i=0;i<Number(process.env.FIXTURE_POLLS??500);i++){
    await wait(100);
    const keyRequest=await send('Runtime.evaluate',{expression:'window.__keyboardAction',returnByValue:true});
-   if(keyRequest.result?.value){const key=keyRequest.result.value;await send('Input.dispatchKeyEvent',{type:'keyDown',key,code:key,windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:13});await send('Runtime.evaluate',{expression:'window.__keyboardAction=null'});}
+   if(keyRequest.result?.value){
+    const [key, modifiers]=keyRequest.result.value==='Shift+Tab'?['Tab',8]:[keyRequest.result.value,0];
+    const keys={Enter:13,Tab:9,Escape:27};
+    const event={key,code:key,modifiers,windowsVirtualKeyCode:keys[key]};
+    await send('Input.dispatchKeyEvent',{type:'keyDown',...event,...(key==='Enter'?{text:'\r',unmodifiedText:'\r'}:{})});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',...event});
+    await send('Runtime.evaluate',{expression:'window.__keyboardAction=null'});
+   }
+   const touch=await send('Runtime.evaluate',{expression:'window.__touchAction',returnByValue:true});
+   if(touch.result?.value){
+    await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[touch.result.value]});
+    await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await send('Runtime.evaluate',{expression:'window.__touchAction=null'});
+   }
    const value=await send('Runtime.evaluate',{expression:'document.getElementById("result")?.textContent',returnByValue:true});
    if(value.result?.value&&value.result.value!=='RUNNING'){result=JSON.parse(value.result.value);break;}
   }

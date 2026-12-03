@@ -1,3 +1,5 @@
+import { applyBodyweightSuggestion, bodyweightText, suggestedBodyweight, supportsBodyweight, type BodyweightContext } from './bodyweightContext';
+import { loadWeighInsForLocalDate } from '../weight/repository';
 import { blankDropSet, duplicateSet, performances, setIdentity } from './dropSets';
 import { CollapsibleNotes } from '../../components/CollapsibleNotes';
 import { exerciseLogSubtitle } from './searchMetadata';
@@ -130,9 +132,11 @@ function PrBadges({ kinds }: { kinds: string[] }) {
   );
 }
 export function SetText({ set, unit }: { set: StrengthSet; unit: string }) {
+  const context = bodyweightText(set);
   return set.trackingType === "repetitions" ? (
     <>
-      {set.reps === 0 && <span className="tag">Attempt</span>} {set.weight === undefined ? `${set.reps} reps` : `${displayWeight(set.weight,set.weightUnit??"lb",unit as WeightUnit)} ${unit}${set.progressionDirection === "lower_is_better" ? " assistance" : ""} × ${set.reps}`}
+      {set.reps === 0 && <span className="tag">Attempt</span>} {set.weight === undefined ? `${set.reps} reps` : `${displayWeight(set.weight,set.weightUnit??"lb",unit as WeightUnit)} ${unit}${set.progressionDirection === "lower_is_better" ? " assistance" : context ? " added weight" : ""} × ${set.reps}`}
+      {context && <span className="block text-sm">Bodyweight: {context}{!!set.dropSets?.length && " (shared with drop sets)"}</span>}
     </>
   ) : (
     <>
@@ -160,12 +164,14 @@ function ExercisePicker({
   unit,
   value,
   onPick,
+  hasBodyweight = false,
   onCreate,
 }: {
   exercises: Exercise[];
   unit: string;
   value: Exercise | null;
   onPick: (e: Exercise) => void;
+  hasBodyweight?: boolean;
   onCreate: (name: string) => void;
 }) {
   const [q, setQ] = useState<string | null>(null);
@@ -180,7 +186,7 @@ function ExercisePicker({
   );
   const open = !!query.trim() && query !== value?.name;
   const pick = (exercise: Exercise) => {
-    if (exerciseChangeWarning(value, exercise)) setPending(exercise);
+    if (exerciseChangeWarning(value, exercise, hasBodyweight)) setPending(exercise);
     else { onPick(exercise); setQ(null); }
   };
   return (
@@ -232,7 +238,7 @@ function ExercisePicker({
           </button>
         </div>
       )}
-      <ConfirmDialog open={!!pending} title="Change exercise?" description={pending ? exerciseChangeWarning(value, pending) : ""} confirmLabel="Change Exercise" onCancel={() => { setPending(null); setQ(null); }} onConfirm={() => { if (pending) onPick(pending); setPending(null); setQ(null); }} />
+      <ConfirmDialog open={!!pending} title="Change exercise?" description={pending ? exerciseChangeWarning(value, pending, hasBodyweight) : ""} confirmLabel="Change Exercise" onCancel={() => { setPending(null); setQ(null); }} onConfirm={() => { if (pending) onPick(pending); setPending(null); setQ(null); }} />
     </div>
   );
 }
@@ -248,9 +254,11 @@ export function SetRow({
   canRemove,
   nested = false,
   showNumber = true,
+  bodyweightUnit,
 }: {
   nested?: boolean;
   showNumber?: boolean;
+  bodyweightUnit?: WeightUnit;
   set: StrengthSet;
   index: number;
   unit: string;
@@ -261,6 +269,19 @@ export function SetRow({
   canRemove: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const [bodyweightOpen, setBodyweightOpen] = useState(false);
+  const bodyweightButton = useRef<HTMLButtonElement>(null);
+  const bodyweightInput = useRef<HTMLInputElement>(null);
+  const bodyweightField = useId();
+  const canEditBodyweight = !nested && set.trackingType === 'repetitions' && !!bodyweightUnit;
+  useEffect(() => {
+    if (bodyweightOpen && canEditBodyweight) bodyweightInput.current?.focus();
+  }, [bodyweightOpen, canEditBodyweight]);
+  const context = bodyweightText(set);
+  const writeBodyweight = (value: string) => onChange(current => ({
+    ...current, bodyweight: value === '' ? undefined : Number(value),
+    bodyweightUnit: value === '' ? undefined : bodyweightUnit, bodyweightLocked: true,
+  }));
   const previous = useRef(new Set((set.dropSets??[]).map(setIdentity)));
   useEffect(() => {
     const count = set.dropSets?.length ?? 0;
@@ -276,6 +297,11 @@ export function SetRow({
       <div className="set-action-row">
         <strong className="text-xs text-slate-600">{nested ? `Drop Set ${index + 1}` : set.dropSets?.length ? "Main Set" : showNumber ? `SET ${index + 1}` : ""}</strong>
         <div className="set-controls">
+          {canEditBodyweight && <button type="button" ref={bodyweightButton} className="set-action"
+            aria-expanded={bodyweightOpen} aria-controls={bodyweightOpen ? bodyweightField : undefined}
+            disabled={busy} onClick={() => setBodyweightOpen(open => !open)}>
+            {context ? 'Edit Bodyweight' : 'Add Bodyweight'}
+          </button>}
           {!nested && set.trackingType === 'repetitions' && <button type="button" data-add-drop className="set-action" disabled={busy} onClick={()=>onChange(current=>({...current,dropSets:[...(current.dropSets??[]),blankDropSet(current)]}))}>Add Drop Set</button>}
           <button type="button" className="set-action" aria-label={`Duplicate ${nested ? "drop set" : "set"} ${index + 1}`} disabled={busy} onClick={onDuplicate}>
             <span aria-hidden="true">⧉</span> Duplicate
@@ -289,7 +315,7 @@ export function SetRow({
         {set.trackingType === "repetitions" ? (
           <>
             {set.loadMode !== "reps_only" && <label className="field-label">
-              {set.progressionDirection === "lower_is_better" ? "Assistance" : "Weight"} ({unit})
+              {set.progressionDirection === "lower_is_better" ? "Assistance" : canEditBodyweight ? "Added Weight" : "Weight"} ({unit})
               <input
                 className="field-input"
                 inputMode="decimal"
@@ -380,6 +406,20 @@ export function SetRow({
         </>}
         {!nested && <CollapsibleNotes label="Set notes" value={set.notes ?? ""} onChange={notes=>onChange(current=>({...current,notes}))} />}
       </div>
+      {!nested && context && !(canEditBodyweight && bodyweightOpen) && <p className="mt-2 text-sm break-all">Bodyweight: {context}</p>}
+      {canEditBodyweight && bodyweightOpen && <div id={bodyweightField} className="mt-3 flex flex-wrap items-end gap-2">
+        <label className="field-label min-w-0 flex-1">
+          Bodyweight ({bodyweightUnit})
+          <input ref={bodyweightInput} className="field-input" type="number" inputMode="decimal" min="0" step="any"
+            disabled={busy} value={set.bodyweight === undefined || !set.bodyweightUnit ? '' : displayWeight(set.bodyweight, set.bodyweightUnit, bodyweightUnit)}
+            onChange={event => writeBodyweight(event.target.value)} />
+        </label>
+        <button type="button" className="set-action set-action-remove" disabled={busy} onClick={() => {
+          writeBodyweight('');
+          setBodyweightOpen(false);
+          bodyweightButton.current?.focus();
+        }}>Clear Bodyweight</button>
+      </div>}
       {!nested && set.dropSets?.map((drop, dropIndex)=><SetRow key={setIdentity(drop)} set={drop} index={dropIndex} unit={drop.weightUnit??unit} nested busy={busy} canRemove
         onChange={update=>onChange(current=>({...current,dropSets:current.dropSets?.map(row=>setIdentity(row)===setIdentity(drop)?update(row):row)}))}
         onRemove={()=>onChange(current=>({...current,dropSets:current.dropSets?.filter(row=>setIdentity(row)!==setIdentity(drop))}))}
@@ -400,22 +440,61 @@ export function WorkoutForm({
   onCancel,
   onCreateExercise,
   legacy = false,
+  client,
+  userId,
 }: {
   legacy?: boolean;
+  client?: SupabaseClient;
+  userId?: string;
   draft: WorkoutDraft;
   setDraft: Dispatch<SetStateAction<WorkoutDraft>>;
   exercises: Exercise[];
   locations: Location[];
-  unit: string;
+  unit: WeightUnit;
   saving: boolean;
   errors: string[];
   onSave: () => void;
   onCancel: () => void;
   onCreateExercise: (name: string) => void;
 }) {
+  const [lookup, setLookup] = useState<{date: string; unit: string; suggestion?: BodyweightContext; failed?: boolean} | null>(null);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const date = draft.date;
+  const hasEligibleExercise = draft.exercises.some(block => supportsBodyweight(block.exercise));
+  const suggestion = lookup?.date === date && lookup.unit === unit ? lookup.suggestion : undefined;
+  useEffect(() => {
+    if (!client || !userId || !date || !hasEligibleExercise) return;
+    let active = true;
+    void loadWeighInsForLocalDate(client, userId, date).then(readings => {
+      if (!active) return;
+      const next = suggestedBodyweight(readings, unit);
+      setLookup({date, unit, suggestion: next});
+      setDraft(current => current.date === date ? {
+        ...current, exercises: current.exercises.map(block => applyBodyweightSuggestion(block, next)),
+      } : current);
+    }).catch(() => {
+      if (active) setLookup({date, unit, failed: true});
+    });
+    return () => { active = false; };
+  }, [client, userId, date, unit, hasEligibleExercise, lookupAttempt, setDraft]);
+
   const addBlock = () =>
     setDraft(current=>({...current,exercises:[...current.exercises,{key:uid(),exercise:null,sets:[]}]}));
   const updateBlock = (key:string,update:(block:WorkoutExercise)=>WorkoutExercise)=>setDraft(current=>({...current,exercises:current.exercises.map(block=>block.key===key?update(block):block)}));
+  const pickExercise = (key: string, exercise: Exercise) => {
+    updateBlock(key, current => {
+      const next = current.exercise ? changeExercise(current, exercise) : {...current, exercise, sets: [emptySet(exercise)]};
+      return supportsBodyweight(current.exercise) ? next : applyBodyweightSuggestion(next, suggestion ?? {});
+    });
+  };
+  const changeDate = (nextDate: string) => {
+    if (nextDate === date) return;
+    setLookup(null);
+    setDraft(current => ({
+      ...current, date: nextDate,
+      exercises: current.exercises.map(block => applyBodyweightSuggestion(block, {})),
+    }));
+  };
   return (
     <section>
       <p className="eyebrow">STRENGTH</p>
@@ -429,7 +508,7 @@ export function WorkoutForm({
             className="field-input"
             type="date"
             value={draft.date}
-            onChange={(e) => {const date=e.target.value;setDraft(current=>({ ...current, date }))}}
+            onChange={event => changeDate(event.target.value)}
           />
         </label>
         <LocationSelect
@@ -449,6 +528,10 @@ export function WorkoutForm({
           }
         />
       </div>
+      {hasEligibleExercise && lookup?.date === date && lookup.unit === unit && lookup.failed && <p role="status" className="mt-3 text-sm">
+        Same-day weigh-ins could not load. Enter bodyweight manually or{' '}
+        <button type="button" className="text-button" onClick={() => setLookupAttempt(attempt => attempt + 1)}>retry lookup</button>.
+      </p>}
       <CollapsibleNotes label="Exercise notes" value={draft.notes} onChange={notes=>setDraft(current=>({...current,notes}))} />
       <div className="mt-6 space-y-4">
         {draft.exercises.map((block) => (
@@ -460,9 +543,8 @@ export function WorkoutForm({
                   exercises={exercises.filter((e) => !e.archived)}
                   value={block.exercise}
                   onCreate={onCreateExercise}
-                  onPick={(exercise) =>
-                    updateBlock(block.key, current => current.exercise ? changeExercise(current, exercise) : { ...current, exercise, sets: [emptySet(exercise)] })
-                  }
+                  hasBodyweight={block.sets.some(set => set.bodyweight !== undefined)}
+                  onPick={exercise => pickExercise(block.key, exercise)}
                 />
               </div>
               {legacy && <button
@@ -482,6 +564,7 @@ export function WorkoutForm({
                     key={set.id ?? set.clientKey}
                     set={set}
                     index={si}
+                    bodyweightUnit={supportsBodyweight(block.exercise) ? unit : undefined}
                     showNumber={block.sets.length>1}
                     busy={saving}
                     canRemove={block.sets.length>1}
@@ -514,6 +597,7 @@ export function WorkoutForm({
                         ...block.sets,
                         {
                           ...emptySet(block.exercise!),
+                          ...(supportsBodyweight(block.exercise) ? suggestion : undefined),
                           setOrder: block.sets.length + 1,
                         },
                       ],
@@ -739,6 +823,7 @@ function ExerciseEditor({
       majorMuscleGroups: exercise?.majorMuscleGroups ?? ["Legs"],
       muscleTags: exercise?.muscleTags ?? [],
       isCompound: exercise?.isCompound ?? false,
+      usesBodyweight: exercise?.usesBodyweight ?? false,
     }),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -815,6 +900,7 @@ function ExerciseEditor({
               setInput({
                 ...input,
                 trackingType: mode === "distance" ? "distance" : "repetitions",
+                usesBodyweight: mode === "distance" ? false : input.usesBodyweight,
                 loadMode: mode === "reps_only" ? "reps_only" : "weight_reps",
                 progressionDirection: mode === "weight_reps" ? input.progressionDirection : "higher_is_better",
               })
@@ -881,6 +967,11 @@ function ExerciseEditor({
             />{" "}
             Compound exercise
           </label>
+          {input.trackingType === 'repetitions' && <label className="check-label">
+            <input type="checkbox" checked={input.usesBodyweight ?? false}
+              onChange={event => setInput({...input, usesBodyweight: event.target.checked})} />
+            Bodyweight-based exercise
+          </label>}
           {error && <p className="text-sm text-rose-300">{error}</p>}
           <button
             disabled={busy}
@@ -1201,6 +1292,8 @@ export function StrengthFeature({
   if (view === "form")
     return (
       <WorkoutForm
+        client={client}
+        userId={userId}
         legacy={legacy}
         draft={draft}
         setDraft={setDraft}
